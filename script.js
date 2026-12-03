@@ -109,8 +109,8 @@ function getInsertedRange(event, typedText) {
         return [caret - event.data.length, caret];
     }
 
-    // A paste may omit event.data. Compare the text after the caret from the end
-    // first, so matching letters after the paste are kept outside the changed range.
+    // Some browser edits may omit event.data. Compare the text after the caret
+    // from the end first, so matching letters there stay outside the changed range.
     let previousEnd = previousText.length;
     let end = typedText.length;
     while (previousEnd > 0 && end > caret && previousText[previousEnd - 1] === typedText[end - 1]) {
@@ -197,6 +197,15 @@ function recordScore(elapsedMilliseconds) {
     renderFastestScores();
 }
 
+function blockTextTransfer(event) {
+    // Cancel the browser's default insertion before it can change the textarea
+    // or trigger the input handler that starts the clock and checks the answer.
+    event.preventDefault();
+    if (!testArea.readOnly) {
+        testStatus.textContent = "Type the sample directly. Pasting and dropping text are disabled.";
+    }
+}
+
 function checkInput(event) {
     // Wait for an input method to commit its text before counting its characters.
     if (event.isComposing) {
@@ -206,6 +215,9 @@ function checkInput(event) {
     const typedText = testArea.value;
     const sampleText = originText.textContent;
     const inputTime = performance.now();
+
+    // Clear the paste or drop notice when the user resumes editing.
+    testStatus.textContent = "";
 
     // Start on the first nonempty input. Checking the interval ID prevents
     // each subsequent keystroke from restarting the clock or adding another interval.
@@ -277,8 +289,12 @@ function resetTest() {
 }
 
 // Listen for edits rather than individual key presses. By the time input happens,
-// the textarea contains the new value, whether the user typed, deleted, or pasted.
+// the textarea contains the new value, including after a deletion.
 testArea.addEventListener("input", checkInput);
+
+// Block both ways of transferring copied text into the test field.
+testArea.addEventListener("paste", blockTextTransfer);
+testArea.addEventListener("drop", blockTextTransfer);
 
 // Run the reset function when the Start over button is activated.
 resetButton.addEventListener("click", resetTest);
