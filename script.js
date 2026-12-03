@@ -1,14 +1,11 @@
 // Find the page elements once so the event handlers can reuse them.
 // .textContent is the plain text the user needs to copy.
 const testArea = document.querySelector("#test-area");
-const practiceArea = document.querySelector(".test-area");
-const practiceMode = document.querySelector("#practice-mode");
 const testWrapper = document.querySelector(".test-wrapper");
 const originText = document.querySelector("#origin-text p");
 const resetButton = document.querySelector("#reset");
 const timerDisplay = document.querySelector(".timer");
 const wpmDisplay = document.querySelector("#wpm");
-const averageWpmDisplay = document.querySelector("#average-wpm");
 const errorDisplay = document.querySelector("#error-count");
 const testStatus = document.querySelector("#test-status");
 const scoresList = document.querySelector("#fastest-scores");
@@ -16,7 +13,6 @@ const scoresEmpty = document.querySelector("#scores-empty");
 
 // Use a project-specific key because sites on the same origin share localStorage.
 const scoresStorageKey = "comp484-project3.fastestScores";
-const speedStorageKey = "comp484-project3.speedStats";
 const maxFastestScores = 3;
 
 // Keep the sentences close in length so each attempt takes similar effort.
@@ -43,6 +39,13 @@ const practiceSentences = [
     "A paper lantern hung above the picnic table."
 ];
 
+// ==================== Code Snippet Mode ====================
+
+// practiceMode is the dropdown. practiceArea is the container CSS uses to
+// apply code styling to the sample and typing field.
+const practiceArea = document.querySelector(".test-area");
+const practiceMode = document.querySelector("#practice-mode");
+
 // Short JavaScript samples practice brackets, braces, quotes, and semicolons.
 // These strings are displayed as text and are never executed.
 const codeSnippets = [
@@ -53,27 +56,40 @@ const codeSnippets = [
     'function square(n) { return n * n; }'
 ];
 
-let timerInterval = null; // Stores the interval ID while the clock is running.
-let startTime = 0; // Holds the browser's timestamp at the first input.
-let errorCount = 0; // Accumulates mistakes until Start over.
-let previousText = ""; // Holds the textarea value before the current edit.
-let fastestScores = loadFastestScores();
-const speedStats = loadSpeedStats();
-
 function choosePracticeSample() {
-    // Pick from the active mode's library and exclude the sample already on screen.
+    // The dropdown's value decides which array to draw from. "code" selects
+    // the JavaScript snippets, and the other option uses the regular sentences.
     const library = practiceMode.value === "code" ? codeSnippets : practiceSentences;
+
+    // filter creates a new list without the sample on screen, so Start over
+    // gives a different sample and the original array stays intact.
     const choices = library.filter(sample => sample !== originText.textContent);
+
+    // dataset.mode sets the HTML data-mode attribute. CSS reads it to switch
+    // to a fixed-width font in code mode.
     practiceArea.dataset.mode = practiceMode.value;
 
     // Math.random() returns a number from 0 up to (but below) 1. Scale it by the
     // number of choices and round down to get an index from 0 to choices.length - 1.
     const randomIndex = Math.floor(Math.random() * choices.length);
 
-    // Replace the sample paragraph with plain text. checkInput reads this same
-    // paragraph on each edit, so the same validation works in both modes.
+    // textContent displays the selected string literally, including its symbols.
+    // checkInput compares against this same paragraph in both modes, so the timer,
+    // error counter, and exact-match rules also work with the code snippets.
     originText.textContent = choices[randomIndex];
 }
+
+// A dropdown change runs resetTest, which clears the in-progress attempt and
+// calls choosePracticeSample again using the newly selected mode.
+practiceMode.addEventListener("change", resetTest);
+
+// ================== End Code Snippet Mode ==================
+
+let timerInterval = null; // Stores the interval ID while the clock is running.
+let startTime = 0; // Holds the browser's timestamp at the first input.
+let errorCount = 0; // Accumulates mistakes until Start over.
+let previousText = ""; // Holds the textarea value before the current edit.
+let fastestScores = loadFastestScores();
 
 // Format the clock and the saved scores the same way (MM:SS:HH).
 function formatTime(elapsedMilliseconds) {
@@ -198,32 +214,56 @@ function loadFastestScores() {
     return Array.isArray(scores) ? getTopScores(scores) : [];
 }
 
+// ==================== Average Speed Tracker ====================
+
+// Find the Average WPM display and load its two running totals on page load.
+// The storage key keeps these totals under their own entry in localStorage.
+const averageWpmDisplay = document.querySelector("#average-wpm");
+const speedStorageKey = "comp484-project3.speedStats";
+const speedStats = loadSpeedStats();
+
 function loadSpeedStats() {
+    // readStoredValue converts the saved JSON back into an object.
     const savedStats = readStoredValue(speedStorageKey);
+
+    // Reuse saved data only when the attempt count is a positive whole number
+    // and the total WPM is a valid, positive number.
     if (savedStats && Number.isSafeInteger(savedStats.attempts) && savedStats.attempts > 0 &&
         Number.isFinite(savedStats.totalWpm) && savedStats.totalWpm > 0) {
         return savedStats;
     }
+
+    // Start at zero if there is no valid saved result.
     return { attempts: 0, totalWpm: 0 };
 }
 
 function renderAverageWpm() {
+    // Average = sum of each completed attempt's WPM / number of completed attempts.
+    // For example, 40 WPM and 60 WPM average 50 WPM. Show zero before any attempt.
     const average = speedStats.attempts > 0 ? speedStats.totalWpm / speedStats.attempts : 0;
+
+    // Round at display time so the stored total keeps the original precision.
     averageWpmDisplay.textContent = String(Math.round(average));
 }
 
 function recordSpeed(characterCount, elapsedMilliseconds) {
+    // checkInput calls this when the typed text matches the sample exactly.
+    // A result with no elapsed time has no meaningful speed, so skip it.
     if (elapsedMilliseconds <= 0) {
         return;
     }
 
-    // Each completed attempt contributes its unrounded WPM once. Saving the sum
-    // and count gives each attempt equal weight without storing every result.
+    // Use the same WPM formula as the live display: characters / 5 / elapsed minutes.
+    // Add the unrounded result and count the attempt once, in either practice mode.
     speedStats.totalWpm += calculateWpm(characterCount, elapsedMilliseconds);
     speedStats.attempts++;
+
+    // Persist the sum and the count across refreshes, then update the display.
     writeStoredValue(speedStorageKey, speedStats);
     renderAverageWpm();
 }
+
+// ================== End Average Speed Tracker ==================
 
 function renderFastestScores() {
     // Rebuild the ordered list from the current scores. The list supplies the rank,
@@ -344,9 +384,6 @@ testArea.addEventListener("input", checkInput);
 // Block both ways of transferring copied text into the test field.
 testArea.addEventListener("paste", blockTextTransfer);
 testArea.addEventListener("drop", blockTextTransfer);
-
-// Switching modes starts a fresh attempt and keeps keyboard focus on the selector.
-practiceMode.addEventListener("change", resetTest);
 
 // Start over resets the current mode and puts the cursor back in the typing field.
 resetButton.addEventListener("click", () => {
