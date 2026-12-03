@@ -6,6 +6,12 @@ const originText = document.querySelector("#origin-text p");
 const resetButton = document.querySelector("#reset");
 const timerDisplay = document.querySelector(".timer");
 const testStatus = document.querySelector("#test-status");
+const scoresList = document.querySelector("#fastest-scores");
+const scoresEmpty = document.querySelector("#scores-empty");
+
+// Use a project-specific key because sites on the same origin share localStorage.
+const scoresStorageKey = "comp484-project3.fastestScores";
+const maxFastestScores = 3;
 
 // Keep the sentences close in length so each attempt takes similar effort.
 const practiceSentences = [
@@ -33,6 +39,7 @@ const practiceSentences = [
 
 let timerInterval = null; // Stores the interval ID while the clock is running.
 let startTime = 0; // Holds the browser's timestamp at the first input.
+let fastestScores = loadFastestScores();
 
 function choosePracticeSentence() {
     // Build a temporary list that excludes the sentence already on screen.
@@ -48,8 +55,8 @@ function choosePracticeSentence() {
     originText.textContent = choices[randomIndex];
 }
 
-// Convert an elapsed duration in milliseconds to MM:SS:HH on the page.
-function displayTime(elapsedMilliseconds) {
+// Format the clock and the saved scores the same way (MM:SS:HH).
+function formatTime(elapsedMilliseconds) {
     // One hundredth of a second is 10 ms. Round down to count only full hundredths.
     const totalHundredths = Math.floor(elapsedMilliseconds / 10);
 
@@ -64,7 +71,7 @@ function displayTime(elapsedMilliseconds) {
 
     // Convert each number to text and add a leading zero when needed.
     // Then join the parts with colons. For example, [1, 2, 5] becomes 01:02:05.
-    timerDisplay.textContent = [minutes, seconds, hundredths]
+    return [minutes, seconds, hundredths]
         .map(part => String(part).padStart(2, "0"))
         .join(":");
 }
@@ -72,7 +79,7 @@ function displayTime(elapsedMilliseconds) {
 function updateTimer() {
     // performance.now() returns a timestamp in milliseconds. Subtract the start
     // timestamp to get the actual elapsed time.
-    displayTime(performance.now() - startTime);
+    timerDisplay.textContent = formatTime(performance.now() - startTime);
 }
 
 function stopTimer() {
@@ -80,6 +87,52 @@ function stopTimer() {
     // ID back to null tells checkInput that a later attempt can start a timer.
     clearInterval(timerInterval);
     timerInterval = null;
+}
+
+function getTopScores(scores) {
+    // Keep valid elapsed times. The numeric comparison puts shorter times first,
+    // then slice takes up to three scores from the beginning of the sorted list.
+    return scores.filter(time => Number.isFinite(time) && time >= 0)
+        .sort((firstTime, secondTime) => firstTime - secondTime)
+        .slice(0, maxFastestScores);
+}
+
+function loadFastestScores() {
+    try {
+        // localStorage stores strings. Parse the saved JSON to get the array back.
+        const savedScores = localStorage.getItem(scoresStorageKey);
+        const scores = JSON.parse(savedScores ?? "[]");
+        if (Array.isArray(scores)) {
+            return getTopScores(scores);
+        }
+    } catch {
+        // The typing test can still run if storage is blocked or the JSON is damaged.
+    }
+    return [];
+}
+
+function renderFastestScores() {
+    // Rebuild the ordered list from the current scores. The list supplies the rank,
+    // while formatTime turns the stored milliseconds into a readable time.
+    scoresList.replaceChildren();
+    for (const elapsedMilliseconds of fastestScores) {
+        const score = document.createElement("li");
+        score.textContent = formatTime(elapsedMilliseconds);
+        scoresList.append(score);
+    }
+    scoresList.hidden = fastestScores.length === 0;
+    scoresEmpty.hidden = fastestScores.length > 0;
+}
+
+function recordScore(elapsedMilliseconds) {
+    // Rank the new time alongside the previous bests before saving the top three.
+    fastestScores = getTopScores([...fastestScores, elapsedMilliseconds]);
+    try {
+        localStorage.setItem(scoresStorageKey, JSON.stringify(fastestScores));
+    } catch {
+        // Keep showing scores for this page session if the browser blocks saving.
+    }
+    renderFastestScores();
 }
 
 function checkInput() {
@@ -97,14 +150,16 @@ function checkInput() {
     // Finish a running attempt only when the typed text exactly matches the sample.
     // Strict equality checks the whole string, including case, spaces, and punctuation.
     if (timerInterval !== null && typedText === sampleText) {
-        // Capture the time at this input event, which may fall between interval updates.
-        updateTimer();
+        // Capture the time once so the clock and the saved score use the same result.
+        const elapsedMilliseconds = performance.now() - startTime;
+        timerDisplay.textContent = formatTime(elapsedMilliseconds);
         stopTimer();
 
         // Keep the final text visible. The read-only field prevents further edits
         // until Start over, and the status message displays the final time.
         testArea.readOnly = true;
         testStatus.textContent = `Test complete. Time ${timerDisplay.textContent}.`;
+        recordScore(elapsedMilliseconds);
 
         // An exact match also passes the prefix check below. Return here so the
         // green completion border takes priority over the blue partial-match border.
@@ -131,7 +186,7 @@ function resetTest() {
     testArea.value = "";
     testArea.readOnly = false;
     testStatus.textContent = "";
-    displayTime(0);
+    timerDisplay.textContent = formatTime(0);
 
     // Clearing the field in code does not invoke an input event. Remove the feedback
     // attribute here so Start over immediately restores the default gray border.
@@ -153,3 +208,6 @@ resetButton.addEventListener("click", resetTest);
 
 // Show a random sentence before the first attempt, without starting the clock.
 choosePracticeSentence();
+
+// Display the scores loaded from localStorage, including after a refresh.
+renderFastestScores();
