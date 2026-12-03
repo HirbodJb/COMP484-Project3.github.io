@@ -7,8 +7,46 @@ const resetButton = document.querySelector("#reset");
 const timerDisplay = document.querySelector(".timer");
 const testStatus = document.querySelector("#test-status");
 
+// Keep the sentences close in length so each attempt takes similar effort.
+const practiceSentences = [
+    "A silver bike leaned against the old brick wall.",
+    "Our neighbor grows fresh herbs beside her gate.",
+    "The quiet train crossed a bridge before sunrise.",
+    "Bright kites floated above the grass after lunch.",
+    "We shared warm bread at the small corner cafe.",
+    "A curious fox stepped softly across the trail.",
+    "Rain tapped on the roof while we read our books.",
+    "The blue truck turned slowly onto a gravel road.",
+    "Maya packed a light jacket for the evening walk.",
+    "A yellow bus stopped near the park this morning.",
+    "Small waves rolled past the boats in the harbor.",
+    "The baker set a tray of rolls by the front door.",
+    "We found a shady bench beside the tennis courts.",
+    "Dry leaves gathered along the edge of the path.",
+    "The garden gate swung open in the morning wind.",
+    "Workers painted the fence a soft shade of blue.",
+    "A black cat watched the birds from the window.",
+    "We walked home as the streetlights flickered on.",
+    "The coach rolled a cart of balls onto the court.",
+    "A paper lantern hung above the picnic table."
+];
+
 let timerInterval = null; // Stores the interval ID while the clock is running.
 let startTime = 0; // Holds the browser's timestamp at the first input.
+
+function choosePracticeSentence() {
+    // Build a temporary list that excludes the sentence already on screen.
+    // On page load, the placeholder is outside the library, so all 20 are eligible.
+    const choices = practiceSentences.filter(sentence => sentence !== originText.textContent);
+
+    // Math.random() returns a number from 0 up to (but below) 1. Scale it by the
+    // number of choices and round down to get an index from 0 to choices.length - 1.
+    const randomIndex = Math.floor(Math.random() * choices.length);
+
+    // Replace the sample paragraph with plain text. checkInput reads this same
+    // paragraph on each edit, so it automatically checks against the new sentence.
+    originText.textContent = choices[randomIndex];
+}
 
 // Convert an elapsed duration in milliseconds to MM:SS:HH on the page.
 function displayTime(elapsedMilliseconds) {
@@ -99,6 +137,9 @@ function resetTest() {
     // attribute here so Start over immediately restores the default gray border.
     testWrapper.removeAttribute("data-feedback");
 
+    // Choose the next sample after clearing the previous attempt.
+    choosePracticeSentence();
+
     // Put the cursor back in the textarea so the user can start typing right away.
     testArea.focus();
 }
@@ -109,3 +150,6 @@ testArea.addEventListener("input", checkInput);
 
 // Run the reset function when the Start over button is activated.
 resetButton.addEventListener("click", resetTest);
+
+// Show a random sentence before the first attempt, without starting the clock.
+choosePracticeSentence();
