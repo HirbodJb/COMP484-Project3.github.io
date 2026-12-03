@@ -137,6 +137,10 @@ body {
     padding: 0 2em;
 }
 
+.mode-picker {
+    margin-top: 1em;
+}
+
 .test-wrapper {
     border: 10px solid grey;
     border-radius: 10px;
@@ -171,6 +175,18 @@ body {
 
 #origin-text p {
     margin: 0;
+}
+
+/* Code uses fixed-width letters and keeps spaces visible as entered. */
+.test-area[data-mode="code"] #origin-text p,
+.test-area[data-mode="code"] #test-area {
+    font-family: Consolas, "Courier New", monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#test-status.input-warning {
+    color: #b91c1c;
 }
 
 .test-wrapper {

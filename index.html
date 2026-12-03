@@ -19,13 +19,20 @@
             <p>This is a typing test. Your goal is to duplicate the provided text, EXACTLY, in the field below. The timer starts when you start typing, and only stops when you match this text exactly. Good Luck!</p>
         </article><!-- .intro -->
         <section class="test-area">
+            <div class="mode-picker">
+                <label for="practice-mode">Practice mode</label>
+                <select id="practice-mode">
+                    <option value="sentences">Sentences</option>
+                    <option value="code">Code Snippet Mode</option>
+                </select>
+            </div>
             <h2 class="sample-heading">Type this text</h2>
             <div id="origin-text">
                 <p>The text to test.</p>
             </div><!-- #origin-text -->
 
             <div class="test-wrapper">
-                <textarea id="test-area" name="textarea" rows="6" aria-label="Type the sample text" placeholder="The clock starts when you start typing."></textarea>
+                <textarea id="test-area" name="textarea" rows="6" spellcheck="false" aria-label="Type the sample text" placeholder="The clock starts when you start typing."></textarea>
             </div><!-- .test-wrapper -->
 
             <div class="meta">
@@ -36,6 +43,7 @@
                 <button id="reset">Start over</button>
             </div><!-- .meta -->
             <p>WPM: <strong id="wpm">0</strong> &middot; Errors: <strong id="error-count">0</strong></p>
+            <p>Average WPM: <strong id="average-wpm">0</strong></p>
             <p id="test-status" role="status"></p>
 
             <section aria-labelledby="fastest-scores-heading">

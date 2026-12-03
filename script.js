@@ -1,11 +1,14 @@
 // Find the page elements once so the event handlers can reuse them.
 // .textContent is the plain text the user needs to copy.
 const testArea = document.querySelector("#test-area");
+const practiceArea = document.querySelector(".test-area");
+const practiceMode = document.querySelector("#practice-mode");
 const testWrapper = document.querySelector(".test-wrapper");
 const originText = document.querySelector("#origin-text p");
 const resetButton = document.querySelector("#reset");
 const timerDisplay = document.querySelector(".timer");
 const wpmDisplay = document.querySelector("#wpm");
+const averageWpmDisplay = document.querySelector("#average-wpm");
 const errorDisplay = document.querySelector("#error-count");
 const testStatus = document.querySelector("#test-status");
 const scoresList = document.querySelector("#fastest-scores");
@@ -13,6 +16,7 @@ const scoresEmpty = document.querySelector("#scores-empty");
 
 // Use a project-specific key because sites on the same origin share localStorage.
 const scoresStorageKey = "comp484-project3.fastestScores";
+const speedStorageKey = "comp484-project3.speedStats";
 const maxFastestScores = 3;
 
 // Keep the sentences close in length so each attempt takes similar effort.
@@ -39,23 +43,35 @@ const practiceSentences = [
     "A paper lantern hung above the picnic table."
 ];
 
+// Short JavaScript samples practice brackets, braces, quotes, and semicolons.
+// These strings are displayed as text and are never executed.
+const codeSnippets = [
+    'const colors = ["red", "blue", "green"];',
+    'const car = { brand: "Honda", miles: 12000 };',
+    'const doubled = [2, 4, 6].map(n => n * 2);',
+    'if (score > 10) { console.log("Nice work!"); }',
+    'function square(n) { return n * n; }'
+];
+
 let timerInterval = null; // Stores the interval ID while the clock is running.
 let startTime = 0; // Holds the browser's timestamp at the first input.
 let errorCount = 0; // Accumulates mistakes until Start over.
 let previousText = ""; // Holds the textarea value before the current edit.
 let fastestScores = loadFastestScores();
+const speedStats = loadSpeedStats();
 
-function choosePracticeSentence() {
-    // Build a temporary list that excludes the sentence already on screen.
-    // On page load, the placeholder is outside the library, so all 20 are eligible.
-    const choices = practiceSentences.filter(sentence => sentence !== originText.textContent);
+function choosePracticeSample() {
+    // Pick from the active mode's library and exclude the sample already on screen.
+    const library = practiceMode.value === "code" ? codeSnippets : practiceSentences;
+    const choices = library.filter(sample => sample !== originText.textContent);
+    practiceArea.dataset.mode = practiceMode.value;
 
     // Math.random() returns a number from 0 up to (but below) 1. Scale it by the
     // number of choices and round down to get an index from 0 to choices.length - 1.
     const randomIndex = Math.floor(Math.random() * choices.length);
 
     // Replace the sample paragraph with plain text. checkInput reads this same
-    // paragraph on each edit, so it automatically checks against the new sentence.
+    // paragraph on each edit, so the same validation works in both modes.
     originText.textContent = choices[randomIndex];
 }
 
@@ -88,17 +104,17 @@ function updateTimer() {
     updateWpm(elapsedMilliseconds);
 }
 
-function updateWpm(elapsedMilliseconds) {
-    if (elapsedMilliseconds === 0) {
-        wpmDisplay.textContent = "0";
-        return;
-    }
-
+function calculateWpm(characterCount, elapsedMilliseconds) {
     // The formula treats five characters as one word and uses elapsed minutes.
-    // Use the latest committed textarea value and round the result for display.
-    const words = previousText.length / 5;
+    // Return zero before the timer has elapsed to avoid dividing by zero.
+    const words = characterCount / 5;
     const elapsedMinutes = elapsedMilliseconds / 60000;
-    wpmDisplay.textContent = String(Math.round(words / elapsedMinutes));
+    return elapsedMinutes > 0 ? words / elapsedMinutes : 0;
+}
+
+function updateWpm(elapsedMilliseconds) {
+    const wpm = calculateWpm(previousText.length, elapsedMilliseconds);
+    wpmDisplay.textContent = String(Math.round(wpm));
 }
 
 function getInsertedRange(event, typedText) {
@@ -159,18 +175,54 @@ function getTopScores(scores) {
         .slice(0, maxFastestScores);
 }
 
-function loadFastestScores() {
+function readStoredValue(key) {
     try {
-        // localStorage stores strings. Parse the saved JSON to get the array back.
-        const savedScores = localStorage.getItem(scoresStorageKey);
-        const scores = JSON.parse(savedScores ?? "[]");
-        if (Array.isArray(scores)) {
-            return getTopScores(scores);
-        }
+        // localStorage stores strings. Parse the JSON to get the array or object back.
+        return JSON.parse(localStorage.getItem(key));
     } catch {
         // The typing test can still run if storage is blocked or the JSON is damaged.
+        return null;
     }
-    return [];
+}
+
+function writeStoredValue(key, value) {
+    try {
+        localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+        // Keep showing results for this page session if the browser blocks saving.
+    }
+}
+
+function loadFastestScores() {
+    const scores = readStoredValue(scoresStorageKey);
+    return Array.isArray(scores) ? getTopScores(scores) : [];
+}
+
+function loadSpeedStats() {
+    const savedStats = readStoredValue(speedStorageKey);
+    if (savedStats && Number.isSafeInteger(savedStats.attempts) && savedStats.attempts > 0 &&
+        Number.isFinite(savedStats.totalWpm) && savedStats.totalWpm > 0) {
+        return savedStats;
+    }
+    return { attempts: 0, totalWpm: 0 };
+}
+
+function renderAverageWpm() {
+    const average = speedStats.attempts > 0 ? speedStats.totalWpm / speedStats.attempts : 0;
+    averageWpmDisplay.textContent = String(Math.round(average));
+}
+
+function recordSpeed(characterCount, elapsedMilliseconds) {
+    if (elapsedMilliseconds <= 0) {
+        return;
+    }
+
+    // Each completed attempt contributes its unrounded WPM once. Saving the sum
+    // and count gives each attempt equal weight without storing every result.
+    speedStats.totalWpm += calculateWpm(characterCount, elapsedMilliseconds);
+    speedStats.attempts++;
+    writeStoredValue(speedStorageKey, speedStats);
+    renderAverageWpm();
 }
 
 function renderFastestScores() {
@@ -189,11 +241,7 @@ function renderFastestScores() {
 function recordScore(elapsedMilliseconds) {
     // Rank the new time alongside the previous bests before saving the top three.
     fastestScores = getTopScores([...fastestScores, elapsedMilliseconds]);
-    try {
-        localStorage.setItem(scoresStorageKey, JSON.stringify(fastestScores));
-    } catch {
-        // Keep showing scores for this page session if the browser blocks saving.
-    }
+    writeStoredValue(scoresStorageKey, fastestScores);
     renderFastestScores();
 }
 
@@ -202,6 +250,7 @@ function blockTextTransfer(event) {
     // or trigger the input handler that starts the clock and checks the answer.
     event.preventDefault();
     if (!testArea.readOnly) {
+        testStatus.classList.add("input-warning");
         testStatus.textContent = "Type the sample directly. Pasting and dropping text are disabled.";
     }
 }
@@ -217,6 +266,7 @@ function checkInput(event) {
     const inputTime = performance.now();
 
     // Clear the paste or drop notice when the user resumes editing.
+    testStatus.classList.remove("input-warning");
     testStatus.textContent = "";
 
     // Start on the first nonempty input. Checking the interval ID prevents
@@ -243,6 +293,7 @@ function checkInput(event) {
         testArea.readOnly = true;
         testStatus.textContent = `Test complete. Time ${timerDisplay.textContent}.`;
         recordScore(elapsedMilliseconds);
+        recordSpeed(typedText.length, elapsedMilliseconds);
 
         // An exact match also passes the prefix check below. Return here so the
         // green completion border takes priority over the blue partial-match border.
@@ -268,6 +319,7 @@ function resetTest() {
     // Clear the previous attempt, allow editing again, and remove the result message.
     testArea.value = "";
     testArea.readOnly = false;
+    testStatus.classList.remove("input-warning");
     testStatus.textContent = "";
     timerDisplay.textContent = formatTime(0);
 
@@ -282,10 +334,7 @@ function resetTest() {
     testWrapper.removeAttribute("data-feedback");
 
     // Choose the next sample after clearing the previous attempt.
-    choosePracticeSentence();
-
-    // Put the cursor back in the textarea so the user can start typing right away.
-    testArea.focus();
+    choosePracticeSample();
 }
 
 // Listen for edits rather than individual key presses. By the time input happens,
@@ -296,11 +345,18 @@ testArea.addEventListener("input", checkInput);
 testArea.addEventListener("paste", blockTextTransfer);
 testArea.addEventListener("drop", blockTextTransfer);
 
-// Run the reset function when the Start over button is activated.
-resetButton.addEventListener("click", resetTest);
+// Switching modes starts a fresh attempt and keeps keyboard focus on the selector.
+practiceMode.addEventListener("change", resetTest);
 
-// Show a random sentence before the first attempt, without starting the clock.
-choosePracticeSentence();
+// Start over resets the current mode and puts the cursor back in the typing field.
+resetButton.addEventListener("click", () => {
+    resetTest();
+    testArea.focus();
+});
 
-// Display the scores loaded from localStorage, including after a refresh.
+// Show a random sample before the first attempt, without starting the clock.
+choosePracticeSample();
+
+// Display saved results on page load, including after a refresh.
 renderFastestScores();
+renderAverageWpm();
