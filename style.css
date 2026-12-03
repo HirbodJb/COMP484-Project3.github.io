@@ -142,6 +142,20 @@ body {
     border-radius: 10px;
 }
 
+/* JavaScript sets one data-feedback value as the user edits the text.
+   Without that attribute, the wrapper uses the default gray border above. */
+.test-wrapper[data-feedback="matching"] {
+    border-color: #2563eb;
+}
+
+.test-wrapper[data-feedback="typo"] {
+    border-color: #c2410c;
+}
+
+.test-wrapper[data-feedback="complete"] {
+    border-color: #15803d;
+}
+
 #origin-text {
     margin: 1em 0;
     padding: 1em 1em 0;
