@@ -5,6 +5,8 @@ const testWrapper = document.querySelector(".test-wrapper");
 const originText = document.querySelector("#origin-text p");
 const resetButton = document.querySelector("#reset");
 const timerDisplay = document.querySelector(".timer");
+const wpmDisplay = document.querySelector("#wpm");
+const errorDisplay = document.querySelector("#error-count");
 const testStatus = document.querySelector("#test-status");
 const scoresList = document.querySelector("#fastest-scores");
 const scoresEmpty = document.querySelector("#scores-empty");
@@ -39,6 +41,8 @@ const practiceSentences = [
 
 let timerInterval = null; // Stores the interval ID while the clock is running.
 let startTime = 0; // Holds the browser's timestamp at the first input.
+let errorCount = 0; // Accumulates mistakes until Start over.
+let previousText = ""; // Holds the textarea value before the current edit.
 let fastestScores = loadFastestScores();
 
 function choosePracticeSentence() {
@@ -79,7 +83,65 @@ function formatTime(elapsedMilliseconds) {
 function updateTimer() {
     // performance.now() returns a timestamp in milliseconds. Subtract the start
     // timestamp to get the actual elapsed time.
-    timerDisplay.textContent = formatTime(performance.now() - startTime);
+    const elapsedMilliseconds = performance.now() - startTime;
+    timerDisplay.textContent = formatTime(elapsedMilliseconds);
+    updateWpm(elapsedMilliseconds);
+}
+
+function updateWpm(elapsedMilliseconds) {
+    if (elapsedMilliseconds === 0) {
+        wpmDisplay.textContent = "0";
+        return;
+    }
+
+    // The formula treats five characters as one word and uses elapsed minutes.
+    // Use the latest committed textarea value and round the result for display.
+    const words = previousText.length / 5;
+    const elapsedMinutes = elapsedMilliseconds / 60000;
+    wpmDisplay.textContent = String(Math.round(words / elapsedMinutes));
+}
+
+function getInsertedRange(event, typedText) {
+    // For ordinary typing, the input event identifies the inserted text. The
+    // caret is just after it, so subtract its length to find where the edit began.
+    const caret = testArea.selectionEnd;
+    if (event.data && typedText.slice(caret - event.data.length, caret) === event.data) {
+        return [caret - event.data.length, caret];
+    }
+
+    // A paste may omit event.data. Compare the text after the caret from the end
+    // first, so matching letters after the paste are kept outside the changed range.
+    let previousEnd = previousText.length;
+    let end = typedText.length;
+    while (previousEnd > 0 && end > caret && previousText[previousEnd - 1] === typedText[end - 1]) {
+        previousEnd--;
+        end--;
+    }
+
+    // Skip the unchanged text at the beginning. The remaining characters in the
+    // new value are the ones to check against the sample at their new positions.
+    let start = 0;
+    while (start < previousEnd && start < end && previousText[start] === typedText[start]) {
+        start++;
+    }
+    return [start, end];
+}
+
+function updateErrors(event, typedText, sampleText) {
+    // Check only the characters entered during this edit. Deleting, undoing,
+    // or redoing an edit does not create a new mistake or erase an earlier one.
+    const inputType = event.inputType ?? "";
+    if (!inputType.startsWith("delete") && inputType !== "historyUndo" && inputType !== "historyRedo") {
+        const [start, end] = getInsertedRange(event, typedText);
+        for (let index = start; index < end; index++) {
+            // A character past the end of the sample also counts as a mismatch.
+            if (typedText[index] !== sampleText[index]) {
+                errorCount++;
+            }
+        }
+    }
+    previousText = typedText;
+    errorDisplay.textContent = String(errorCount);
 }
 
 function stopTimer() {
@@ -135,23 +197,32 @@ function recordScore(elapsedMilliseconds) {
     renderFastestScores();
 }
 
-function checkInput() {
+function checkInput(event) {
+    // Wait for an input method to commit its text before counting its characters.
+    if (event.isComposing) {
+        return;
+    }
+
     const typedText = testArea.value;
     const sampleText = originText.textContent;
+    const inputTime = performance.now();
 
     // Start on the first nonempty input. Checking the interval ID prevents
     // each subsequent keystroke from restarting the clock or adding another interval.
     if (timerInterval === null && typedText.length > 0) {
-        startTime = performance.now();
+        startTime = inputTime;
         // Ask the browser to refresh the display about every 10 ms (one hundredth).
         timerInterval = setInterval(updateTimer, 10);
     }
+
+    updateErrors(event, typedText, sampleText);
+    const elapsedMilliseconds = timerInterval === null ? 0 : inputTime - startTime;
+    updateWpm(elapsedMilliseconds);
 
     // Finish a running attempt only when the typed text exactly matches the sample.
     // Strict equality checks the whole string, including case, spaces, and punctuation.
     if (timerInterval !== null && typedText === sampleText) {
         // Capture the time once so the clock and the saved score use the same result.
-        const elapsedMilliseconds = performance.now() - startTime;
         timerDisplay.textContent = formatTime(elapsedMilliseconds);
         stopTimer();
 
@@ -187,6 +258,12 @@ function resetTest() {
     testArea.readOnly = false;
     testStatus.textContent = "";
     timerDisplay.textContent = formatTime(0);
+
+    // Clear the running totals and the text snapshot before the next attempt.
+    errorCount = 0;
+    previousText = "";
+    errorDisplay.textContent = "0";
+    updateWpm(0);
 
     // Clearing the field in code does not invoke an input event. Remove the feedback
     // attribute here so Start over immediately restores the default gray border.
